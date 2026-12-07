@@ -93,6 +93,17 @@ prepare :: proc(config: Config, current_version: string, cancel: ^bool = nil) ->
 		result.error = "update check failed"
 		return result
 	}
+	if manifest_handle, open_error := os.open(manifest_path); open_error != nil {
+		result.error = "update metadata could not be read"
+		return result
+	} else {
+		manifest_size, size_error := os.file_size(manifest_handle)
+		os.close(manifest_handle)
+		if size_error != nil || manifest_size <= 0 || manifest_size > MAX_MANIFEST_BYTES {
+			result.error = "update metadata is invalid"
+			return result
+		}
+	}
 	data, read_error := os.read_entire_file(manifest_path, context.temp_allocator)
 	if read_error != nil {
 		result.error = "update metadata could not be read"
@@ -104,6 +115,7 @@ prepare :: proc(config: Config, current_version: string, cancel: ^bool = nil) ->
 		return result
 	}
 	if !version_newer(manifest.version, current_version) {
+		manifest_destroy(&manifest)
 		result.status = .Up_To_Date
 		return result
 	}
@@ -124,9 +136,18 @@ prepare :: proc(config: Config, current_version: string, cancel: ^bool = nil) ->
 	return result
 }
 
-// discard removes a staging directory.
+// discard removes a staging directory and releases owned allocations.
 discard :: proc(prepared: ^Prepared) {
-	if prepared.root != "" {os.remove_all(prepared.root)}
+	if prepared == nil {return}
+	if prepared.root != "" {
+		os.remove_all(prepared.root)
+		delete(prepared.root)
+	}
+	if prepared.app_path != "" {
+		delete(prepared.app_path)
+	}
+	manifest_destroy(&prepared.manifest)
+	prepared^ = {}
 }
 
 // apply replaces the installed bundle (or bare executable) with the verified one:
@@ -140,7 +161,10 @@ apply :: proc(config: Config, prepared: ^Prepared, installed_app: string) -> str
 	if slash <= 0 || installed_app[slash+1:] != config.bundle_name {return "invalid installed application path"}
 	root := temporary_directory(installed_app[:slash])
 	if root == "" {return "cannot write beside the installed app"}
-	defer os.remove_all(root)
+	defer {
+		os.remove_all(root)
+		delete(root)
+	}
 	candidate := fmt.tprintf("%s/%s", root, config.bundle_name)
 	if !run({"/usr/bin/ditto", prepared.app_path, candidate}, nil) || !bundle_verify(config, candidate, prepared.manifest.version, nil) {
 		return "could not prepare the verified app for installation"

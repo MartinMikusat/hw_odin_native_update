@@ -7,7 +7,7 @@ import "core:strings"
 
 MAX_ARCHIVE_BYTES :: 256 * 1024 * 1024
 MAX_MANIFEST_BYTES :: 16 * 1024
-READ_BUFFER_BYTES :: 256 * 1024
+READ_BUFFER_BYTES :: 32 * 1024
 
 // Config identifies one application's update feed and the identity a downloaded
 // bundle must carry. feed_url is the HTTPS address of the manifest; the archive
@@ -119,12 +119,27 @@ archive_valid :: proc(file: File) -> bool {
 		identifier_valid(file.name, "_") && strings.has_suffix(file.name, ".zip")
 }
 
+manifest_destroy :: proc(manifest: ^Manifest, allocator := context.allocator) {
+	if manifest == nil {return}
+	delete(manifest.bundle_id, allocator)
+	delete(manifest.version, allocator)
+	delete(manifest.archive.name, allocator)
+	delete(manifest.archive.sha256, allocator)
+	manifest^ = {}
+}
+
 manifest_decode :: proc(data: []u8, bundle_id: string, allocator := context.allocator) -> (Manifest, bool) {
 	if len(data) == 0 || len(data) > MAX_MANIFEST_BYTES {return {}, false}
 	manifest: Manifest
-	if json.unmarshal(data, &manifest, allocator = allocator) != nil {return {}, false}
+	if json.unmarshal(data, &manifest, allocator = allocator) != nil {
+		manifest_destroy(&manifest, allocator)
+		return {}, false
+	}
 	_, version_ok := version_parse(manifest.version)
-	if manifest.schema != 1 || manifest.bundle_id != bundle_id || !version_ok || !archive_valid(manifest.archive) {return {}, false}
+	if manifest.schema != 1 || manifest.bundle_id != bundle_id || !version_ok || !archive_valid(manifest.archive) {
+		manifest_destroy(&manifest, allocator)
+		return {}, false
+	}
 	return manifest, true
 }
 
