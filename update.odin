@@ -113,6 +113,14 @@ identifier_valid :: proc(text: string, extra: string) -> bool {
 	return true
 }
 
+// bundle_name_valid rejects empty names, ".", "..", leading/trailing spaces,
+// and characters outside identifier_valid(name, "_ .").
+bundle_name_valid :: proc(name: string) -> bool {
+	if !identifier_valid(name, "_ .") {return false}
+	if name == "." || name[0] == ' ' || name[len(name)-1] == ' ' {return false}
+	return true
+}
+
 archive_valid :: proc(file: File) -> bool {
 	hash: [32]u8
 	return file.bytes > 0 && file.bytes <= MAX_ARCHIVE_BYTES && hex_decode(file.sha256, hash[:]) &&

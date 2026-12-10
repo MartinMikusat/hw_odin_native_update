@@ -91,12 +91,22 @@ feed_directory_requires_https :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	_, ok = feed_directory("https://update.json")
 	testing.expect(t, !ok)
+	_, ok = feed_directory("https:///update.json")
+	testing.expect(t, !ok)
+	_, ok = feed_directory("https://github.com/o/r/update.json\n")
+	testing.expect(t, !ok)
 }
 
 @(test)
 apply_only_replaces_the_configured_file_name :: proc(t: ^testing.T) {
+	testing.expect_value(t, apply(Config{bundle_name = "tool"}, nil, "/usr/local/bin/tool"), "no verified update is ready")
 	prepared := Prepared{status = .Ready}
 	for path in ([]string{"/Applications/Other.app", "/Users/x/.local/bin/other", "tool"}) {
 		testing.expect_value(t, apply(Config{bundle_name = "tool"}, &prepared, path), "invalid installed application path")
 	}
+	for bad_name in ([]string{"", ".", "..", " tool", "tool "}) {
+		testing.expect(t, !bundle_name_valid(bad_name), bad_name)
+		testing.expect_value(t, apply(Config{bundle_name = bad_name}, &prepared, fmt.tprintf("/Applications/%s", bad_name)), "invalid installed application path")
+	}
+	discard(nil)
 }
